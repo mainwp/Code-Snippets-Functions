@@ -63,6 +63,22 @@ function add_missing_download_permissions($order_id, $product_id)
 
 function updates_past_order_pdf_permission()
 {
+    if (!current_user_can('manage_woocommerce')) {
+        return '';
+    }
+
+    $form = '<form method="post">' .
+        wp_nonce_field('updates_past_order_pdf_permission', 'download_permissions_nonce', false, false) .
+        '<button type="submit">Regenerate download permissions</button></form>';
+
+    if ('POST' !== ($_SERVER['REQUEST_METHOD'] ?? '') ||
+        !isset($_POST['download_permissions_nonce']) ||
+        !is_string($_POST['download_permissions_nonce']) ||
+        !wp_verify_nonce(wp_unslash($_POST['download_permissions_nonce']), 'updates_past_order_pdf_permission')
+    ) {
+        return $form;
+    }
+
     // Exclude cancelled, failed, and refunded statuses
     $excluded_statuses = ['wc-cancelled', 'wc-failed', 'wc-refunded'];
     $all_statuses = array_keys(wc_get_order_statuses());
@@ -70,58 +86,51 @@ function updates_past_order_pdf_permission()
 
     // Query orders in the specified date range
     $args = [
-        'limit' => -1,
+        'orderby' => 'ID',
+        'order' => 'ASC',
         'status' => $statuses_to_include,
-        'meta_query' => [
-            [
-                'key' => '_created_via',
-                'value' => 'direct',
-                'compare' => 'LIKE',
-            ],
-        ],
-        'date_query' => [
-            [
-                'after' => '2025-05-01',
-                'before' => '2025-12-31',
-                'inclusive' => true,
-            ],
-        ]
+        'created_via' => 'direct',
+        'date_created' => '2025-05-01...2025-12-31',
     ];
 
-    $orders = wc_get_orders($args);
-
-    if (empty($orders)) {
-        return 'No orders found.';
+    // Keep the page boundaries fixed if orders change status during the repair.
+    $order_ids = wc_get_orders($args + ['limit' => -1, 'return' => 'ids']);
+    if (empty($order_ids)) {
+        return $form . '<p>No orders found.</p>';
     }
 
-    foreach ($orders as $order) {
-        $order_id = $order->get_id();
+    foreach (array_chunk($order_ids, 100) as $page_ids) {
+        $orders = wc_get_orders($args + ['limit' => 100, 'post__in' => $page_ids]);
 
-        foreach ($order->get_items() as $item_id => $item) {
-            $product_id = $item->get_product_id();
-            $product = wc_get_product($product_id);
+        foreach ($orders as $order) {
+            $order_id = $order->get_id();
 
-            // Process main product
-            if ($product && $product->is_downloadable()) {
-                add_missing_download_permissions($order_id, $product_id);
-            }
+            foreach ($order->get_items() as $item_id => $item) {
+                $product_id = $item->get_product_id();
+                $product = wc_get_product($product_id);
 
-            // Process bundled products
-            if ($product && $product->is_type('bundle')) {
-                $bundle_items = $product->get_bundled_items();
+                // Process main product
+                if ($product && $product->is_downloadable()) {
+                    add_missing_download_permissions($order_id, $product_id);
+                }
 
-                foreach ($bundle_items as $bundle_item) {
-                    $child_product_id = $bundle_item->get_product_id();
-                    $child_product = wc_get_product($child_product_id);
+                // Process bundled products
+                if ($product && $product->is_type('bundle')) {
+                    $bundle_items = $product->get_bundled_items();
 
-                    if ($child_product && $child_product->is_downloadable()) {
-                        add_missing_download_permissions($order_id, $child_product_id);
+                    foreach ($bundle_items as $bundle_item) {
+                        $child_product_id = $bundle_item->get_product_id();
+                        $child_product = wc_get_product($child_product_id);
+
+                        if ($child_product && $child_product->is_downloadable()) {
+                            add_missing_download_permissions($order_id, $child_product_id);
+                        }
                     }
                 }
             }
         }
     }
 
-    return 'Processed successfully.';
+    return $form . '<p>Processed successfully.</p>';
 }
 add_shortcode('updates_past_order_pdf_permission', 'updates_past_order_pdf_permission');

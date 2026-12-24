@@ -23,28 +23,31 @@ function my_custom_schedule_task() {
 // Function to run on the scheduled event
 add_action( 'scheduled_complete_processing_orders', 'complete_processing_orders_with_bookings' );
 function complete_processing_orders_with_bookings() {
-    // Get all processing orders
-    $orders = wc_get_orders( array(
+    $order_ids = wc_get_orders( array(
         'type'        => 'shop_order',
         'limit'       => -1,
-        'status'      => 'processing', 
+        'status'      => 'processing',
+        'return'      => 'ids',
     ) );
+    $now = current_time( 'timestamp' );
 
-    // Lopp through processing orders
-    foreach ( $orders as $order ) {
-        // Get Bookings (IDs) from the order
-        $booking_ids = WC_Booking_Data_Store::get_booking_ids_from_order_id( $order->get_id() );
+    foreach ( $order_ids as $order_id ) {
+        $order = wc_get_order( $order_id );
+        if ( ! $order instanceof WC_Order || ! $order->has_status( 'processing' ) ) {
+            continue;
+        }
 
-        // Only orders with bookings
-        if( $booking_ids ) {
-            // Loop through bookings within the order
-            foreach ( $booking_ids as $booking_id ) {
-                $booking = new WC_Booking( $booking_id ); // Get the WC_Booking object
+        $booking_ids = WC_Booking_Data_Store::get_booking_ids_from_order_id( $order_id );
+        if ( ! $booking_ids ) {
+            continue;
+        }
 
-                // If start date has passed 
-                if ( strtotime( $booking->get_start_date() ) > time() ) {
-                    $order->update_status( 'completed' );
-                }
+        foreach ( $booking_ids as $booking_id ) {
+            $booking = new WC_Booking( $booking_id );
+            $start = $booking->get_start();
+            if ( $start && $start < $now ) {
+                $order->update_status( 'completed' );
+                break;
             }
         }
     }

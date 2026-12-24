@@ -33,8 +33,14 @@ function wc_update_item_quantity_checkout( $post_data ) {
    $updated_qty = false;
    foreach ( $post_data_array as $key => $value ) {   
       if ( substr( $key, 0, 20 ) === 'shipping_method_qty_' ) {         
-         $id = substr( $key, 20 );   
-         WC()->cart->set_quantity( $post_data_array['product_key_' . $id], $post_data_array[$key], false );
+         $id = substr( $key, 20 );
+         $product_key = $post_data_array['product_key_' . $id] ?? null;
+         if ( ! is_string( $product_key ) || ! is_string( $value ) || ! is_numeric( $value ) ||
+            ! WC()->cart->get_cart_item( $product_key )
+         ) {
+            continue;
+         }
+         WC()->cart->set_quantity( $product_key, $value, false );
          $updated_qty = true;
       }      
    }   

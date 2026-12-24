@@ -1,9 +1,12 @@
 add_filter( 'woocommerce_my_account_my_orders_actions', 'wc_confirm_order_my_account_orders_actions', 9999, 2 );
    
 function wc_confirm_order_my_account_orders_actions( $actions, $order ) {
-    if ( $order->has_status( 'processing' ) ) {
+    $customer_id = get_current_user_id();
+    if ( $customer_id && $order instanceof WC_Order && $customer_id === $order->get_customer_id() &&
+        $order->has_status( 'processing' )
+    ) {
         $actions['confirm-order'] = array(
-            'url'  => wp_nonce_url( add_query_arg( array( 'confirm_order' => $order->get_id() ) ), 'woocommerce-confirm-order' ),
+            'url'  => wp_nonce_url( add_query_arg( array( 'confirm_order' => $order->get_id() ) ), 'woocommerce-confirm-order-' . $order->get_id() ),
             'name' => __( 'Confirm Order', 'woocommerce' )
         );
     }
@@ -12,9 +15,22 @@ function wc_confirm_order_my_account_orders_actions( $actions, $order ) {
    
 add_action( 'template_redirect', 'wc_on_confirm_order_click_complete_order' );
     
-function wc_on_confirm_order_click_complete_order( $order_id ) {
-   if ( isset( $_GET['confirm_order'], $_GET['_wpnonce'] ) && is_user_logged_in() && wp_verify_nonce( wp_unslash( $_GET['_wpnonce'] ), 'woocommerce-confirm-order' ) ) {
-        $order = wc_get_order( $_GET['confirm_order'] );
-      $order->update_status( 'completed', 'Order confirmed by customer' );
+function wc_on_confirm_order_click_complete_order() {
+    $customer_id = get_current_user_id();
+    if ( ! $customer_id || ! isset( $_GET['confirm_order'], $_GET['_wpnonce'] ) ||
+        ! is_string( $_GET['confirm_order'] ) || ! ctype_digit( $_GET['confirm_order'] ) ||
+        ! is_string( $_GET['_wpnonce'] )
+    ) {
+        return;
+    }
+
+    $order_id = (int) $_GET['confirm_order'];
+    if ( ! $order_id || ! wp_verify_nonce( wp_unslash( $_GET['_wpnonce'] ), 'woocommerce-confirm-order-' . $order_id ) ) {
+        return;
+    }
+
+    $order = wc_get_order( $order_id );
+    if ( $order instanceof WC_Order && $customer_id === $order->get_customer_id() && $order->has_status( 'processing' ) ) {
+        $order->update_status( 'completed', 'Order confirmed by customer' );
     }
 }
