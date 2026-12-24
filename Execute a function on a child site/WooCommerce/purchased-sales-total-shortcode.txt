@@ -18,6 +18,11 @@ function cd_shortcode_purchased_totals( $atts ){
 	    ), $atts ); 
 	    
 	    
+	    $order_statuses = cd_purchased_total_order_statuses( $_atts['order_status'] );
+	    if ( empty( $order_statuses ) ) {
+	        return 0;
+	    }
+
 	    //Check Cache
 	    $trans_key = 'cd-purchased-total-'.get_the_ID().'-'.$_atts["cache_time"].'-'.$cd_shortcode_count;
 	    $trans_result = get_transient( $trans_key ); 
@@ -29,6 +34,7 @@ function cd_shortcode_purchased_totals( $atts ){
 	    $args = array(
     		'numberposts' => -1,
     		'post_type' => 'product',
+		'fields' => 'ids',
     		'post_status' => explode(",", $_atts['product_status']),
     		'orderby' => 'date',
     		'order' => 'dsc');
@@ -52,9 +58,9 @@ function cd_shortcode_purchased_totals( $atts ){
 	    }
 	  
     	$products = get_posts( $args );
-    	foreach ( $products as $product ){
-        	$var = cd_get_product_purchase_total($product->ID, $_atts['order_status']);
-        	$total_value += $var->_line_total;
+	foreach ( $products as $product_id ){
+		$var = cd_get_product_purchase_total( $product_id, $order_statuses );
+		$total_value += $var->_line_total ?? 0;
     	} 	
 	    
         if( $_atts['math'] != '' ){
@@ -85,13 +91,19 @@ function cd_shortcode_purchased_totals( $atts ){
 		return $results;			
     	
 }
+function cd_purchased_total_order_statuses( $post_status ) {
+		$statuses = is_string( $post_status ) ? array_map( 'trim', explode( ',', $post_status ) ) : $post_status;
+		return array_values( array_intersect( $statuses, array_keys( wc_get_order_statuses() ) ) );
+}
+
 function cd_get_product_purchase_total($product_id ='', $post_status ='wc-completed') { 
 		global $wpdb;
 
-		//$post_status = array( 'wc-completed', 'wc-processing', 'wc-on-hold' );
-		//$post_status = array('wc-completed', 'wc-processing');
-		//$post_status = array('wc-completed');	
-		$post_status = explode(",", $post_status);
+		$post_status = cd_purchased_total_order_statuses( $post_status );
+		if ( empty( $post_status ) ) {
+			return null;
+		}
+		$status_placeholders = implode( ', ', array_fill( 0, count( $post_status ), '%s' ) );
 			 
 		$order_items = $wpdb->get_row( $wpdb->prepare(" SELECT SUM( order_item_meta.meta_value ) as _line_total FROM {$wpdb->prefix}woocommerce_order_items as order_items
 
@@ -100,7 +112,7 @@ function cd_get_product_purchase_total($product_id ='', $post_status ='wc-comple
 		LEFT JOIN {$wpdb->posts} AS posts ON order_items.order_id = posts.ID
 
 		WHERE posts.post_type = 'shop_order'			
-		AND posts.post_status IN ( '".implode( "','", $post_status )."' )
+		AND posts.post_status IN ( $status_placeholders )
 		AND order_items.order_item_type = 'line_item'
 		AND order_item_meta.meta_key = '_line_total'
 		AND order_item_meta_2.meta_key = '_product_id'
@@ -108,7 +120,7 @@ function cd_get_product_purchase_total($product_id ='', $post_status ='wc-comple
 
 		GROUP BY order_item_meta_2.meta_value
 
-		", $product_id));
+		", array_merge( $post_status, array( $product_id ) ) ) );
 			
 		return $order_items;
 

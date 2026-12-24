@@ -2,20 +2,27 @@ add_action( 'woocommerce_thankyou', 'wc_register_guests', 9999 );
  
 function wc_register_guests( $order_id ) {
    $order = wc_get_order( $order_id );
+   if ( ! $order instanceof WC_Order || $order->get_customer_id() || is_user_logged_in() ) {
+      return;
+   }
+
    $email = $order->get_billing_email();
-   if ( ! email_exists( $email ) && ! username_exists( $email ) ) {
-      $customer_id = wc_create_new_customer( $email, '', '', array(
-         'first_name' => $order->get_billing_first_name(),
-         'last_name'  => $order->get_billing_last_name(),
-      ));
-      if ( is_wp_error( $customer_id ) ) {
-         throw new Exception( $customer_id->get_error_message() );
-      }
+   $customer_id = email_exists( $email );
+   if ( $customer_id ) {
       wc_update_new_customer_past_orders( $customer_id );
+      return;
+   }
+
+   $customer_id = wc_create_new_customer( $email, '', '', array(
+      'first_name' => $order->get_billing_first_name(),
+      'last_name'  => $order->get_billing_last_name(),
+   ));
+   if ( is_wp_error( $customer_id ) || 1 !== wc_update_new_customer_past_orders( $customer_id ) ) {
+      return;
+   }
+
+   $order = wc_get_order( $order_id );
+   if ( $order instanceof WC_Order && $customer_id === $order->get_customer_id() ) {
       wc_set_customer_auth_cookie( $customer_id );
-   } else {
-      $user = get_user_by( 'email', $email );
-      wc_update_new_customer_past_orders( $user->ID );
-      wc_set_customer_auth_cookie( $user->ID );
    }
 }
