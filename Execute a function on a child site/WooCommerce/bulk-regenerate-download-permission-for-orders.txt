@@ -86,8 +86,6 @@ function updates_past_order_pdf_permission()
 
     // Query orders in the specified date range
     $args = [
-        'limit' => 100,
-        'page' => 1,
         'orderby' => 'ID',
         'order' => 'ASC',
         'status' => $statuses_to_include,
@@ -95,11 +93,14 @@ function updates_past_order_pdf_permission()
         'date_created' => '2025-05-01...2025-12-31',
     ];
 
-    do {
-        $orders = wc_get_orders($args);
-        if (1 === $args['page'] && empty($orders)) {
-            return $form . '<p>No orders found.</p>';
-        }
+    // Keep the page boundaries fixed if orders change status during the repair.
+    $order_ids = wc_get_orders($args + ['limit' => -1, 'return' => 'ids']);
+    if (empty($order_ids)) {
+        return $form . '<p>No orders found.</p>';
+    }
+
+    foreach (array_chunk($order_ids, 100) as $page_ids) {
+        $orders = wc_get_orders($args + ['limit' => 100, 'post__in' => $page_ids]);
 
         foreach ($orders as $order) {
             $order_id = $order->get_id();
@@ -128,8 +129,7 @@ function updates_past_order_pdf_permission()
                 }
             }
         }
-        ++$args['page'];
-    } while (count($orders) === $args['limit']);
+    }
 
     return $form . '<p>Processed successfully.</p>';
 }

@@ -1,5 +1,6 @@
 add_action( 'admin_notices', function () {
-    if ( ! function_exists( 'learndash_update_setting' ) || ! current_user_can( 'manage_options' ) ||
+    if ( ! function_exists( 'learndash_update_setting' ) || ! function_exists( 'learndash_get_setting' ) ||
+        ! current_user_can( 'manage_options' ) ||
         get_option( 'mainwp_sample_course_price_type_updated' )
     ) {
         return;
@@ -23,7 +24,9 @@ add_action( 'admin_post_mainwp_sample_update_course_price_type', function () {
         wp_die( 'You cannot update LearnDash courses from this request.', '', array( 'response' => 403 ) );
     }
 
-    if ( ! function_exists( 'learndash_update_setting' ) || get_option( 'mainwp_sample_course_price_type_updated' ) ) {
+    if ( ! function_exists( 'learndash_update_setting' ) || ! function_exists( 'learndash_get_setting' ) ||
+        get_option( 'mainwp_sample_course_price_type_updated' )
+    ) {
         wp_safe_redirect( admin_url() );
         exit;
     }
@@ -36,20 +39,34 @@ add_action( 'admin_post_mainwp_sample_update_course_price_type', function () {
     );
  
     $course_query = new WP_Query( $course_query_args );
-    if ( !empty( $course_query->posts ) ) {
-        foreach( $course_query->posts as $course_id ) {
-            // Example #1: Set the course price type to 'closed' for all courses.
-            learndash_update_setting( $course_id, 'course_price_type', 'closed' );
- 
-            // Example #2: Set the course price type to 'closed' only if it is currently 'open'.
-            //$course_price_type = learndash_get_setting( $course_id, 'course_price_type' );
-            //if ( $course_price_type === 'open' ) {
-            //  learndash_update_setting( $course_id, 'course_price_type', 'closed' );
-            //}
- 
-            // Example #3: Disable Course Progression.
-            //learndash_update_setting( $course_id, 'course_disable_lesson_progression', 'on' );
+    if ( empty( $course_query->posts ) ) {
+        wp_die( 'No published LearnDash courses found.', '', array( 'response' => 404, 'back_link' => true ) );
+    }
+
+    $failed = 0;
+    foreach ( $course_query->posts as $course_id ) {
+        // Example #1: Set the course price type to 'closed' for all courses.
+        $setting = 'course_price_type';
+        $value = 'closed';
+
+        // Example #2: Set the course price type to 'closed' only if it is currently 'open'.
+        //if ( 'open' !== learndash_get_setting( $course_id, 'course_price_type' ) ) {
+        //    continue;
+        //}
+
+        // Example #3: Disable Course Progression.
+        //$setting = 'course_disable_lesson_progression';
+        //$value = 'on';
+
+        if ( $value !== learndash_get_setting( $course_id, $setting ) &&
+            ! learndash_update_setting( $course_id, $setting, $value )
+        ) {
+            ++$failed;
         }
+    }
+
+    if ( $failed ) {
+        wp_die( 'Some LearnDash courses could not be updated. Return to the dashboard to retry.', '', array( 'response' => 500, 'back_link' => true ) );
     }
 
     update_option( 'mainwp_sample_course_price_type_updated', true );

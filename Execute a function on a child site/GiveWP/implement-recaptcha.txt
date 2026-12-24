@@ -5,8 +5,11 @@ function give_myprefix_validate_recaptcha( $valid_data, $data ) {
 		return $valid_data;
 	}
 
-	// Google accepts each token once. Verify it when GiveWP submits the donation.
-	if ( isset( $data['give_ajax'] ) ) {
+	// Since GiveWP 4.16.9, PayPal payments are captured on the final submission.
+	$paypal_preflight = defined( 'GIVE_VERSION' ) && version_compare( GIVE_VERSION, '4.16.9', '>=' ) &&
+		( doing_action( 'wp_ajax_give_paypal_commerce_create_order' ) ||
+			doing_action( 'wp_ajax_nopriv_give_paypal_commerce_create_order' ) );
+	if ( isset( $data['give_ajax'] ) || $paypal_preflight ) {
 		return $valid_data;
 	}
 
