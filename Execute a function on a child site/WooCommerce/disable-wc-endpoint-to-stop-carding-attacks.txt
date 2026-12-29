@@ -1,8 +1,9 @@
-function disable_wc_endpoint_v1() {
-    $current_url = $_SERVER['REQUEST_URI'];
-    if (strpos($current_url, '/wp-json/wc/store/v1/checkout') !== false) {
-        wp_redirect(home_url('/404.php'));
-        exit;
+// For stores on the classic checkout only: refuses orders sent through the WooCommerce Store API.
+// Do not use it with the Checkout block, which sends customers' orders through the same API.
+// Apple Pay, Google Pay and app orders that use this API stop too. Place a test order after adding it.
+add_filter( 'rest_pre_dispatch', function ( $result, $server, $request ) {
+    if ( 'GET' !== $request->get_method() && preg_match( '#^/wc/store(/v[0-9]+)?/checkout#i', $request->get_route() ) ) {
+        return rest_convert_error_to_response( new WP_Error( 'store_api_checkout_closed', 'Please order through the checkout page.', array( 'status' => 403 ) ) );
     }
-}
-add_action('rest_api_init', 'disable_wc_endpoint_v1');
+    return $result;
+}, 10, 3 );
